@@ -1,0 +1,216 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────
+
+enum NFeStatus {
+  PENDENTE
+  ASSINADA
+  ENVIADA
+  AUTORIZADA
+  REJEITADA
+  CANCELADA
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
+// ─── Core Models ────────────────────────────────────────
+
+model Moto {
+  id          String   @id @default(cuid())
+  marca       String
+  modelo      String
+  ano         Int
+  cor         String
+  chassi      String    @unique
+  placa       String?
+  renavam     String?
+  combustivel String?
+  categoria   String?
+  cilindradas Int?
+  alienada    Boolean   @default(false)
+  dataAquisicao DateTime?
+  preco       Float
+  custo       Float
+  estoque     Int       @default(1)
+  status      String    @default("DISPONIVEL")
+  km          Int       @default(0)
+  descricao   String?
+  observacoes String?
+  imagem      String?
+  ncm         String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  vendas      Venda[]
+}
+
+model Cliente {
+  id         String   @id @default(cuid())
+  nome              String
+  cpf               String    @unique
+  tipoPessoa        String    @default("FISICA") // FISICA | JURIDICA
+  rg                String?
+  orgaoEmissor      String?
+  dataNascimento    DateTime?
+  genero            String?
+  profissao         String?
+  estadoCivil       String?
+  inscricaoEstadual String?
+  telefone          String
+  email             String?
+  endereco          String?
+  cep               String?
+  uf                String?
+  municipio         String?
+  bairro            String?
+  logradouro        String?
+  numero            String?
+  createdAt  DateTime @default(now())
+  vendas     Venda[]
+}
+
+model Venda {
+  id           String    @id @default(cuid())
+  motoId       String
+  clienteId    String
+  valor        Float
+  desconto     Float     @default(0)
+  formaPgto    String
+  parcelas     Int       @default(1)
+  status       String    @default("CONCLUIDA")
+  observacoes  String?
+  createdAt    DateTime  @default(now())
+  moto         Moto      @relation(fields: [motoId], references: [id])
+  cliente      Cliente   @relation(fields: [clienteId], references: [id])
+  nfe          NFe?
+}
+
+// ─── Fiscal Models ──────────────────────────────────────
+
+model FiscalConfig {
+  id                      String    @id @default(cuid())
+  cnpj                    String
+  razaoSocial             String
+  nomeFantasia            String?
+  inscEstadual            String?
+  uf                      String    @default("MA")
+  municipio               String?
+  cep                     String?
+  bairro                  String?
+  logradouro              String?
+  numero                  String?
+  crt                     Int       @default(1)
+  ambiente                String    @default("HOMOLOGACAO")
+  serieNfe                Int       @default(1)
+  ncmPadrao               String    @default("8711.20.10")
+  csosnPadrao             String    @default("102")
+  cfopPadrao              String    @default("5102")
+  modoContingencia        Boolean   @default(false)
+  motivoContingencia      String?
+  dataEntradaContingencia DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+}
+
+model NFe {
+  id                  String    @id @default(cuid())
+  vendaId             String    @unique
+  idempotencyKey      String    @unique
+  chave               String?
+  numero              Int?
+  serie               Int?
+  status              NFeStatus @default(PENDENTE)
+  xml                 String?
+  protocolo           String?
+  motivoRejeicao      String?
+  motivoCancelamento  String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  venda               Venda     @relation(fields: [vendaId], references: [id])
+  events              NFeEvent[]
+  cces                CCe[]
+}
+
+model NFeEvent {
+  id        String   @id @default(cuid())
+  nfeId     String
+  tipo      String
+  payload   String?  @db.Text
+  response  String?  @db.Text
+  createdAt DateTime @default(now())
+  nfe       NFe      @relation(fields: [nfeId], references: [id])
+}
+
+model OutboxJob {
+  id          String       @id @default(cuid())
+  tipo        String
+  referenceId String
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  maxAttempts Int          @default(5)
+  payload     String?      @db.Text
+  lastError   String?      @db.Text
+  lockedAt    DateTime?
+  lockedBy    String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([referenceId])
+}
+
+model NFeCounter {
+  id           String   @id @default(cuid())
+  serie        Int      @unique
+  ultimoNumero Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([serie])
+}
+
+model CCe {
+  id              String   @id @default(cuid())
+  nfeId           String
+  sequencia       Int
+  correcao        String   @db.Text
+  protocolo       String?
+  xml             String?
+  status          String   @default("PENDENTE")
+  motivoRejeicao  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  nfe             NFe      @relation(fields: [nfeId], references: [id])
+
+  @@unique([nfeId, sequencia])
+  @@index([nfeId])
+}
+
+model NFeInutilizacao {
+  id             String   @id @default(cuid())
+  serie          Int
+  numeroInicial  Int
+  numeroFinal    Int
+  ano            Int
+  justificativa  String
+  protocolo      String?
+  xml            String?
+  status         String   @default("PENDENTE")
+  motivoRejeicao String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([serie, numeroInicial, numeroFinal])
+}
