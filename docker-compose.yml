@@ -1,0 +1,78 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: moto-estoque-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-moto_estoque}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  next:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: moto-estoque-next
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      FISCAL_SERVICE_URL: http://fiscal-service:8080
+      FISCAL_API_KEY: ${FISCAL_API_KEY}
+      NFE_STORAGE_ROOT: /data/nfe
+    volumes:
+      - nfe_docs:/data/nfe
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: moto-estoque-worker
+    restart: unless-stopped
+    command: [ "node", "dist/worker.js" ]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      FISCAL_SERVICE_URL: http://fiscal-service:8080
+      FISCAL_API_KEY: ${FISCAL_API_KEY}
+      NFE_STORAGE_ROOT: /data/nfe
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
+    volumes:
+      - nfe_docs:/data/nfe
+    depends_on:
+      db:
+        condition: service_healthy
+
+  fiscal-service:
+    build:
+      context: ./fiscal-service
+      dockerfile: Dockerfile
+    container_name: moto-estoque-fiscal
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      FISCAL_API_KEY: ${FISCAL_API_KEY}
+      CERT_PASSWORD: ${CERT_PASSWORD}
+      DOCS_ROOT: /data/nfe
+    volumes:
+      - nfe_docs:/data/nfe
+      - ./certs:/certs:ro
+
+volumes:
+  postgres_data:
+    driver: local
+  nfe_docs:
+    driver: local

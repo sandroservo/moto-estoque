@@ -1,0 +1,12 @@
+{
+  "ref": "test-nfe-002",
+  "ambiente": 2,
+  "emitente": {
+    "cnpj": "12345678901234",
+    "razaoSocial": "Test Company",
+    "uf": "SP"
+  },
+  "itens": [
+    { "descricao": "Test Item" }
+  ]
+}
